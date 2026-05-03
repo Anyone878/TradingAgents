@@ -143,10 +143,22 @@ def get_insider_transactions(
         raw_symbol = normalize_a_share_ticker(ticker)
 
         data = akshare_retry(
-            lambda: ak.stock_ggcg_em(symbol=raw_symbol)
+            lambda: ak.stock_ggcg_em(symbol="全部")
         )
 
         if data is None or data.empty:
+            return f"No insider transactions data found for symbol '{ticker}'"
+
+        code_col = None
+        for col_name in ["代码", "股票代码"]:
+            if col_name in data.columns:
+                code_col = col_name
+                break
+
+        if code_col:
+            data = data[data[code_col] == raw_symbol]
+
+        if data.empty:
             return f"No insider transactions data found for symbol '{ticker}'"
 
         csv_string = data.to_csv(index=False)

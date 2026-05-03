@@ -6,6 +6,60 @@ import akshare as ak
 from .akshare_common import normalize_a_share_ticker, akshare_retry
 
 
+def _get_report_dates(curr_date, max_periods=8):
+    if curr_date:
+        dt = pd.Timestamp(curr_date)
+    else:
+        dt = pd.Timestamp.now()
+
+    quarter_ends = [
+        (dt.year, 3, 31), (dt.year, 6, 30),
+        (dt.year, 9, 30), (dt.year, 12, 31),
+    ]
+    candidates = []
+    for y, m, d in quarter_ends:
+        qe = pd.Timestamp(year=y, month=m, day=d)
+        if qe <= dt:
+            candidates.append(qe)
+
+    candidates.sort(reverse=True)
+
+    year = dt.year - 1
+    while len(candidates) < max_periods:
+        for m, d in [(12, 31), (9, 30), (6, 30), (3, 31)]:
+            candidates.append(pd.Timestamp(year=year, month=m, day=d))
+            if len(candidates) >= max_periods:
+                break
+        year -= 1
+
+    return [c.strftime("%Y%m%d") for c in candidates[:max_periods]]
+
+
+def _fetch_financial_data(ak_func, ticker, curr_date):
+    raw_symbol = normalize_a_share_ticker(ticker)
+    report_dates = _get_report_dates(curr_date)
+
+    for report_date in report_dates:
+        data = akshare_retry(lambda rd=report_date: ak_func(date=rd))
+        if data is None or data.empty:
+            continue
+
+        code_col = None
+        for col_name in ["股票代码", "代码"]:
+            if col_name in data.columns:
+                code_col = col_name
+                break
+
+        if code_col:
+            filtered = data[data[code_col] == raw_symbol]
+            if not filtered.empty:
+                return filtered
+        else:
+            return data
+
+    return None
+
+
 def get_fundamentals(
     ticker: Annotated[str, "ticker symbol of the company"],
     curr_date: Annotated[str, "current date in YYYY-MM-DD format"] = None,
@@ -67,35 +121,15 @@ def get_balance_sheet(
     curr_date: Annotated[str, "current date in YYYY-MM-DD format"] = None,
 ):
     try:
-        raw_symbol = normalize_a_share_ticker(ticker)
-
-        data = akshare_retry(
-            lambda: ak.stock_zcfz_em(symbol=raw_symbol)
-        )
+        data = _fetch_financial_data(ak.stock_zcfz_em, ticker, curr_date)
 
         if data is None or data.empty:
             return f"No balance sheet data found for symbol '{ticker}'"
 
-        date_col = None
-        for col_name in ["报告期", "日期", "END_DATE"]:
-            if col_name in data.columns:
-                date_col = col_name
-                break
-
-        if date_col and curr_date:
-            data[date_col] = pd.to_datetime(data[date_col])
-            cutoff = pd.Timestamp(curr_date)
-            data = data[data[date_col] <= cutoff]
-
-        # AKShare returns reports sorted by date descending;
-        # head(4) selects the most recent 4 quarterly reports,
-        # head(1) selects the most recent annual report.
         if freq.lower() == "quarterly":
-            if date_col:
-                data = data.head(4)
+            data = data.head(4)
         else:
-            if date_col:
-                data = data.head(1)
+            data = data.head(1)
 
         if data.empty:
             return f"No balance sheet data found for symbol '{ticker}'"
@@ -117,35 +151,15 @@ def get_cashflow(
     curr_date: Annotated[str, "current date in YYYY-MM-DD format"] = None,
 ):
     try:
-        raw_symbol = normalize_a_share_ticker(ticker)
-
-        data = akshare_retry(
-            lambda: ak.stock_xjll_em(symbol=raw_symbol)
-        )
+        data = _fetch_financial_data(ak.stock_xjll_em, ticker, curr_date)
 
         if data is None or data.empty:
             return f"No cash flow data found for symbol '{ticker}'"
 
-        date_col = None
-        for col_name in ["报告期", "日期", "END_DATE"]:
-            if col_name in data.columns:
-                date_col = col_name
-                break
-
-        if date_col and curr_date:
-            data[date_col] = pd.to_datetime(data[date_col])
-            cutoff = pd.Timestamp(curr_date)
-            data = data[data[date_col] <= cutoff]
-
-        # AKShare returns reports sorted by date descending;
-        # head(4) selects the most recent 4 quarterly reports,
-        # head(1) selects the most recent annual report.
         if freq.lower() == "quarterly":
-            if date_col:
-                data = data.head(4)
+            data = data.head(4)
         else:
-            if date_col:
-                data = data.head(1)
+            data = data.head(1)
 
         if data.empty:
             return f"No cash flow data found for symbol '{ticker}'"
@@ -167,35 +181,15 @@ def get_income_statement(
     curr_date: Annotated[str, "current date in YYYY-MM-DD format"] = None,
 ):
     try:
-        raw_symbol = normalize_a_share_ticker(ticker)
-
-        data = akshare_retry(
-            lambda: ak.stock_lrb_em(symbol=raw_symbol)
-        )
+        data = _fetch_financial_data(ak.stock_lrb_em, ticker, curr_date)
 
         if data is None or data.empty:
             return f"No income statement data found for symbol '{ticker}'"
 
-        date_col = None
-        for col_name in ["报告期", "日期", "END_DATE"]:
-            if col_name in data.columns:
-                date_col = col_name
-                break
-
-        if date_col and curr_date:
-            data[date_col] = pd.to_datetime(data[date_col])
-            cutoff = pd.Timestamp(curr_date)
-            data = data[data[date_col] <= cutoff]
-
-        # AKShare returns reports sorted by date descending;
-        # head(4) selects the most recent 4 quarterly reports,
-        # head(1) selects the most recent annual report.
         if freq.lower() == "quarterly":
-            if date_col:
-                data = data.head(4)
+            data = data.head(4)
         else:
-            if date_col:
-                data = data.head(1)
+            data = data.head(1)
 
         if data.empty:
             return f"No income statement data found for symbol '{ticker}'"
